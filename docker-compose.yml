@@ -1,0 +1,33 @@
+version: '3.8'
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: ai-workflow-api
+    ports:
+      - "8000:8000"
+    environment:
+      - LOG_LEVEL=INFO
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+      - MODEL=gpt-4-turbo-preview
+      - MAX_TOKENS=2000
+      - ENABLE_TRACING=true
+      - ENABLE_METRICS=true
+    volumes:
+      - ./app:/app/app
+      - ./workflow.db:/app/workflow.db
+    command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+    networks:
+      - workflow-network
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 5s
+
+networks:
+  workflow-network:
+    driver: bridge
