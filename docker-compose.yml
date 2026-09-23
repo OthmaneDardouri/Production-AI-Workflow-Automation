@@ -15,9 +15,13 @@ services:
       - MAX_TOKENS=2000
       - ENABLE_TRACING=true
       - ENABLE_METRICS=true
+      - BUDGET_MONTHLY_EUR=100
+      - BUDGET_DAILY_EUR=10
+      - BUDGET_STATE_FILE=/app/data/budget_state.json
     volumes:
       - ./app:/app/app
       - ./workflow.db:/app/workflow.db
+      - ./data:/app/data
     command: python -m uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
     networks:
       - workflow-network

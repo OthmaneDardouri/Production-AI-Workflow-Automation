@@ -3,6 +3,7 @@ import logging
 from typing import Callable, Any, TypeVar
 import asyncio
 from app.config import settings
+from app.utils.errors import BudgetExceededError
 
 logger = logging.getLogger(__name__)
 
@@ -41,6 +42,9 @@ def retry_with_backoff(
             for attempt in range(max_retries + 1):
                 try:
                     return func(*args, **kwargs)
+                except BudgetExceededError:
+                    # Retrying a budget block would only burn more money
+                    raise
                 except retryable_errors as e:
                     last_exception = e
                     if attempt < max_retries:
@@ -83,6 +87,8 @@ async def async_retry_with_backoff(
             for attempt in range(max_retries + 1):
                 try:
                     return await func(*args, **kwargs)
+                except BudgetExceededError:
+                    raise
                 except retryable_errors as e:
                     last_exception = e
                     if attempt < max_retries:

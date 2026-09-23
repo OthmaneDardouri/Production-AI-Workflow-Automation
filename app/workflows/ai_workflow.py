@@ -7,6 +7,8 @@ from app.services.retrieval import retriever_service, classifier_service
 from app.monitoring.tracing import trace_manager
 from app.monitoring.metrics import metrics_collector
 from app.utils.retry import retry_with_backoff
+from app.services.budget import budget_guard, estimate_tokens
+from app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +37,27 @@ class AIWorkflow:
 
         start_time = time.time()
         logger.info(f"Starting workflow {workflow_id} with trace_id {trace_id}")
+
+        # Budget check happens before any paid work and outside the try block,
+        # so BudgetExceededError reaches the API layer instead of becoming a
+        # generic failure.
+        input_tokens = estimate_tokens(input_data.get("text", ""))
+        budget = budget_guard.authorize(
+            model=settings.MODEL,
+            input_tokens=input_tokens,
+            max_tokens=settings.MAX_TOKENS,
+        )
+        trace_manager.add_event(
+            trace_id,
+            "budget_authorized",
+            "budget",
+            metadata={
+                "model": budget.model,
+                "max_tokens": budget.max_tokens,
+                "estimated_cost_eur": budget.estimated_cost_eur,
+                "degraded": budget.degraded,
+            },
+        )
 
         try:
             # Step 1: Retrieve context
@@ -135,6 +158,19 @@ class AIWorkflow:
                     }
                     for tr in tool_results
                 ],
+            }
+
+            # No real LLM call yet: charge the worst case. When the OpenAI call
+            # is added, pass response.usage.prompt_tokens / completion_tokens.
+            cost_eur = budget_guard.record(
+                model=budget.model,
+                input_tokens=input_tokens,
+                output_tokens=budget.max_tokens,
+            )
+            result["budget"] = {
+                "model": budget.model,
+                "degraded": budget.degraded,
+                "cost_eur": round(cost_eur, 6),
             }
 
             execution_time = (time.time() - start_time) * 1000

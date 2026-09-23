@@ -141,6 +141,31 @@ ENABLE_TRACING=true
 TRACE_SAMPLE_RATE=1.0
 ```
 
+## Budget Protection (AI spend limit)
+
+A `BudgetGuard` (`app/services/budget.py`) checks every workflow **before** it spends money, using the worst-case cost (full prompt + `MAX_TOKENS` of output):
+
+| Spend this month | What happens |
+|---|---|
+| below 80 EUR | normal: uses `MODEL` |
+| 80 to 100 EUR (soft limit) | degraded: switches to `FALLBACK_MODEL` with `FALLBACK_MAX_TOKENS` |
+| a call would pass 100 EUR, or the daily cap | blocked: HTTP `402 budget_exceeded`, and the call is never retried |
+| one call costs more than `BUDGET_PER_REQUEST_EUR` | blocked: stops runaway prompts |
+
+Spend is saved to `BUDGET_STATE_FILE`, so restarting the server does not reset it. Counters reset automatically each day and each month (UTC). Check the current state at `GET /api/v1/budget`.
+
+```bash
+BUDGET_MONTHLY_EUR=100
+BUDGET_DAILY_EUR=10          # stops one bad day from eating the whole month
+BUDGET_PER_REQUEST_EUR=0.50
+BUDGET_SOFT_LIMIT_PCT=0.80
+FALLBACK_MODEL=gpt-4o-mini
+FALLBACK_MAX_TOKENS=500
+BUDGET_STATE_FILE=./budget_state.json
+```
+
+> Also set a hard monthly usage limit in your OpenAI billing settings. That limit is enforced by the provider, so it still protects you if this app is bypassed or its state file is lost.
+
 ## Usage Examples
 
 ### Basic Workflow Execution

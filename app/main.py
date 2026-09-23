@@ -11,6 +11,8 @@ from app.models import (
 from app.workflows.ai_workflow import AIWorkflow
 from app.monitoring.tracing import trace_manager
 from app.monitoring.metrics import metrics_collector
+from app.services.budget import budget_guard
+from app.utils.errors import BudgetExceededError
 
 # Configure logging
 logging.basicConfig(level=settings.LOG_LEVEL)
@@ -46,6 +48,7 @@ async def health_check():
             "api": "running",
             "tracing": "enabled" if settings.ENABLE_TRACING else "disabled",
             "metrics": "enabled" if settings.ENABLE_METRICS else "disabled",
+            "budget": budget_guard.status()["mode"],
         },
     )
 
@@ -64,6 +67,18 @@ async def execute_workflow(request: WorkflowRequest):
 
         return response
 
+    except BudgetExceededError as e:
+        # 402 so clients/agents stop instead of retrying a 5xx
+        raise HTTPException(
+            status_code=402,
+            detail={
+                "error": "budget_exceeded",
+                "message": str(e),
+                "scope": e.scope,
+                "spent_eur": round(e.spent_eur, 4),
+                "limit_eur": e.limit_eur,
+            },
+        )
     except Exception as e:
         logger.error(f"Error executing workflow: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
@@ -95,6 +110,12 @@ async def get_metrics():
     except Exception as e:
         logger.error(f"Error retrieving metrics: {str(e)}", exc_info=True)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/v1/budget")
+async def get_budget():
+    """Current AI spend against the configured limits."""
+    return budget_guard.status()
 
 
 @app.get("/api/v1/monitoring/traces/{trace_id}")
